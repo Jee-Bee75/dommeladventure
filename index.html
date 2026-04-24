@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dommel Adventure · Boek Lasergame</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">◎</div><div><small>DA Dommel Adventure</small><strong>Battle Booking</strong></div></div>
+  <a class="button secondary" href="/admin?token=change-this-secret-token">Admin demo</a>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Outdoor Lasergame · Midden in het bos · Vanaf €13 p.p.</div>
+      <h1>Schiet.<br>Score.<br><span>Boek.</span></h1>
+      <p>Reserveer jullie lasergame battle. Na aanvraag krijg je automatisch een bevestiging. Vooraf ontvang je een reminder en na afloop een bedankmail.</p>
+    </div>
+    <div class="hero-card">
+      <b>Automatische boekingsflow</b>
+      <ul>
+        <li>✓ Bevestiging direct na aanvraag</li>
+        <li>✓ Herinneringsmail vooraf</li>
+        <li>✓ Bedankmail na afloop</li>
+        <li>✓ Dashboard voor alle groepen</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="grid">
+    <form id="bookingForm" class="panel">
+      <div class="section-title"><small>Offerte aanvragen</small><h2>Nieuwe battle</h2></div>
+      <div id="success" class="success"></div>
+
+      <label class="field">Groepsnaam<input name="groupName" required class="input" placeholder="Bijv. Teamuitje Philips"></label>
+      <label class="field">Contactpersoon<input name="contact" required class="input" placeholder="Naam contactpersoon"></label>
+      <label class="field">E-mail<input name="email" required type="email" class="input" placeholder="naam@email.nl"></label>
+      <label class="field">Telefoon<input name="phone" class="input" placeholder="06..."></label>
+
+      <div class="two">
+        <label class="field">Datum<input name="date" required type="date" class="input"></label>
+        <label class="field">Tijd<input name="time" required type="time" value="13:00" class="input"></label>
+      </div>
+
+      <label class="field">Arrangement<select name="packageId" id="packageSelect" required></select></label>
+
+      <div class="two">
+        <label class="field">Aantal<input name="participants" required type="number" min="1" value="12" class="input"></label>
+        <label class="field">Locatie
+          <select name="location" required>
+            <option>'t Oude Wandelpad, Valkenswaard</option>
+            <option>Eindhoven Genneper Parken</option>
+            <option>Op locatie klant</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="field">Opmerkingen<textarea name="notes" rows="4" placeholder="Leeftijd, type groep, lunch, speciale wensen..."></textarea></label>
+
+      <div class="summary">
+        <div><span>Minimum strijders</span><b id="minPeople">-</b></div>
+        <div><span>Prijs p.p.</span><b id="pricePP">-</b></div>
+        <div><span>Totaal indicatie</span><b id="totalPrice" class="accent">-</b></div>
+      </div>
+
+      <button class="button" type="submit">Battle aanvragen</button>
+    </form>
+
+    <aside class="panel">
+      <div class="section-title"><small>Waarom dit werkt</small><h2>Recras-achtige flow</h2></div>
+      <div class="info"><small>Stap 1</small><b>Klant vraagt online aan</b><p>Alle gegevens komen direct in het dashboard.</p></div>
+      <div class="info"><small>Stap 2</small><b>Mail wordt automatisch verzonden</b><p>Bevestiging naar klant + melding naar beheerder.</p></div>
+      <div class="info"><small>Stap 3</small><b>Reminder en bedankmail</b><p>Het systeem checkt elke 15 minuten of er mails klaarstaan.</p></div>
+      <div class="info"><small>Stap 4</small><b>Dashboard stuurt operatie</b><p>Groepen, betalingen, aantallen, locatie en notities overzichtelijk bij elkaar.</p></div>
+    </aside>
+  </section>
+</main>
+
+<script>
+let packages = [];
+
+function euro(n){ return "€" + Math.round(Number(n || 0)); }
+
+async function loadPackages(){
+  packages = await fetch("/api/packages").then(r => r.json());
+  const select = document.getElementById("packageSelect");
+  select.innerHTML = packages.map(p => `<option value="${p.id}">${p.name} · ${p.tag}</option>`).join("");
+  select.value = "standaard-battle";
+  updateTotal();
+}
+
+function selectedPackage(){
+  return packages.find(p => p.id === document.getElementById("packageSelect").value);
+}
+
+function updateTotal(){
+  const pkg = selectedPackage();
+  if(!pkg) return;
+  const participants = Number(document.querySelector("[name='participants']").value || 0);
+  document.getElementById("minPeople").textContent = pkg.min_people;
+  document.getElementById("pricePP").textContent = euro(pkg.price);
+  document.getElementById("totalPrice").textContent = euro(Math.max(participants, pkg.min_people) * pkg.price);
+}
+
+document.getElementById("packageSelect").addEventListener("change", updateTotal);
+document.querySelector("[name='participants']").addEventListener("input", updateTotal);
+
+document.querySelector("[name='date']").valueAsDate = new Date(Date.now() + 7 * 86400000);
+
+document.getElementById("bookingForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const payload = Object.fromEntries(form.entries());
+  payload.participants = Number(payload.participants);
+
+  const res = await fetch("/api/bookings", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json();
+  if(!res.ok){
+    alert(data.error || "Er ging iets mis.");
+    return;
+  }
+
+  const success = document.getElementById("success");
+  success.style.display = "block";
+  success.innerHTML = `<b>Aanvraag ontvangen.</b><br>Boekingsnummer: ${data.booking.id}<br>De bevestigingsmail is klaargezet/verzonden.`;
+  e.target.reset();
+  document.querySelector("[name='date']").valueAsDate = new Date(Date.now() + 7 * 86400000);
+  document.querySelector("[name='time']").value = "13:00";
+  document.querySelector("[name='participants']").value = "12";
+  document.getElementById("packageSelect").value = "standaard-battle";
+  updateTotal();
+});
+
+loadPackages();
+</script>
+</body>
+</html>

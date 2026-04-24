@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dommel Adventure · Admin Dashboard</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">◎</div><div><small>DA Dommel Adventure</small><strong>Battle Control</strong></div></div>
+  <a class="button secondary" href="/">Boekingspagina</a>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Admin dashboard · Planning · Automatische mails</div>
+      <h1>Battle<br><span>Control.</span></h1>
+      <p>Alle groepen, betalingen, status, notities en mailacties overzichtelijk in één scherm.</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><small>Boekingen</small><b id="sTotal">-</b></div>
+      <div class="stat"><small>Bevestigd</small><b id="sConfirmed">-</b></div>
+      <div class="stat"><small>Strijders</small><b id="sPeople">-</b></div>
+      <div class="stat"><small>Omzet</small><b id="sRevenue" class="accent">-</b></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <div class="section-title"><small>Planning</small><h2>Geboekte groepen</h2></div>
+      <input id="search" class="input" style="max-width:340px" placeholder="Zoek groep, contact, locatie, status...">
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Datum</th><th>Groep</th><th>Battle</th><th>Aantal</th><th>Status</th><th>Betaling</th><th>Bedrag</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <section class="cards">
+      <div class="panel" style="background:rgba(0,0,0,.2)">
+        <div class="section-title"><small>Missiekaart</small><h2>Details</h2></div>
+        <div id="details"></div>
+      </div>
+
+      <div class="panel" style="background:rgba(0,0,0,.2)">
+        <div class="section-title"><small>Acties</small><h2>Status & mails</h2></div>
+        <div id="actions"></div>
+      </div>
+    </section>
+  </section>
+</main>
+
+<script>
+const params = new URLSearchParams(location.search);
+const token = params.get("token") || "";
+let bookings = [];
+let selected = null;
+
+function euro(n){ return "€" + Math.round(Number(n || 0)); }
+function badge(status){
+  const cls = status === "Bevestigd" ? "green" : status === "Geannuleerd" ? "red" : "yellow";
+  return `<span class="badge ${cls}">${status}</span>`;
+}
+function api(path, options={}){
+  const join = path.includes("?") ? "&" : "?";
+  return fetch(path + join + "token=" + encodeURIComponent(token), {
+    ...options,
+    headers: {"Content-Type":"application/json", ...(options.headers || {})}
+  });
+}
+
+async function load(){
+  const [bookRes, statRes] = await Promise.all([api("/api/admin/bookings"), api("/api/admin/stats")]);
+  if(bookRes.status === 401){
+    document.body.innerHTML = "<main class='container'><section class='panel'><h1>Geen toegang</h1><p>Gebruik de admin token in de URL.</p></section></main>";
+    return;
+  }
+  bookings = await bookRes.json();
+  const stats = await statRes.json();
+  document.getElementById("sTotal").textContent = stats.totalBookings;
+  document.getElementById("sConfirmed").textContent = stats.confirmed;
+  document.getElementById("sPeople").textContent = stats.participants;
+  document.getElementById("sRevenue").textContent = euro(stats.revenue);
+  if(!selected && bookings.length) selected = bookings[0];
+  render();
+}
+
+function render(){
+  const q = document.getElementById("search").value.toLowerCase();
+  const filtered = bookings.filter(b => Object.values(b).join(" ").toLowerCase().includes(q));
+  document.getElementById("rows").innerHTML = filtered.map(b => `
+    <tr onclick="selectBooking('${b.id}')">
+      <td><b>${b.date}</b><br><small>${b.time}</small></td>
+      <td><b>${b.groupName}</b><br><small>${b.contact}</small></td>
+      <td>${b.packageName}<br><small>${b.location}</small></td>
+      <td><b>${b.participants}</b></td>
+      <td>${badge(b.status)}</td>
+      <td>${b.payment}</td>
+      <td><b class="accent">${euro(b.total)}</b></td>
+    </tr>
+  `).join("");
+
+  if(!selected) return;
+
+  document.getElementById("details").innerHTML = `
+    <div class="info"><small>Boeking</small><b>${selected.id}</b></div>
+    <div class="info"><small>Datum & tijd</small><b>${selected.date} om ${selected.time}</b></div>
+    <div class="info"><small>Groep</small><b>${selected.groupName} · ${selected.participants} strijders</b></div>
+    <div class="info"><small>Contact</small><b>${selected.contact}</b><p>${selected.email}<br>${selected.phone || ""}</p></div>
+    <div class="info"><small>Notitie</small><p>${selected.notes || "-"}</p></div>
+    <div class="info"><small>Mails</small>
+      <p>Bevestiging: ${selected.confirmationSentAt || "niet verzonden"}<br>
+      Reminder: ${selected.reminderSentAt || "niet verzonden"}<br>
+      Bedankmail: ${selected.thankYouSentAt || "niet verzonden"}</p>
+    </div>
+  `;
+
+  document.getElementById("actions").innerHTML = `
+    <label class="field">Status
+      <select id="statusSelect">
+        <option ${selected.status==="Aanvraag"?"selected":""}>Aanvraag</option>
+        <option ${selected.status==="Bevestigd"?"selected":""}>Bevestigd</option>
+        <option ${selected.status==="Geannuleerd"?"selected":""}>Geannuleerd</option>
+      </select>
+    </label>
+    <label class="field">Betaling
+      <select id="paymentSelect">
+        <option ${selected.payment==="Nog niet betaald"?"selected":""}>Nog niet betaald</option>
+        <option ${selected.payment==="Openstaand"?"selected":""}>Openstaand</option>
+        <option ${selected.payment==="Aanbetaling betaald"?"selected":""}>Aanbetaling betaald</option>
+        <option ${selected.payment==="Betaald"?"selected":""}>Betaald</option>
+      </select>
+    </label>
+    <label class="field">Interne notitie<textarea id="notesBox" rows="5">${selected.notes || ""}</textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="button small" onclick="saveBooking()">Opslaan</button>
+      <button class="button small secondary" onclick="sendMail('confirmation')">Bevestiging</button>
+      <button class="button small secondary" onclick="sendMail('reminder')">Reminder</button>
+      <button class="button small secondary" onclick="sendMail('thankyou')">Bedankmail</button>
+      <button class="button small secondary" onclick="deleteBooking()">Verwijder</button>
+    </div>
+  `;
+}
+
+function selectBooking(id){
+  selected = bookings.find(b => b.id === id);
+  render();
+}
+
+async function saveBooking(){
+  await api("/api/admin/bookings/" + selected.id, {
+    method: "PATCH",
+    body: JSON.stringify({
+      status: document.getElementById("statusSelect").value,
+      payment: document.getElementById("paymentSelect").value,
+      notes: document.getElementById("notesBox").value
+    })
+  });
+  await load();
+  alert("Opgeslagen.");
+}
+
+async function sendMail(type){
+  await api(`/api/admin/bookings/${selected.id}/send/${type}`, { method: "POST" });
+  await load();
+  alert("Mailactie uitgevoerd. Bij MAIL_ENABLED=false staat de preview in de terminal.");
+}
+
+async function deleteBooking(){
+  if(!confirm("Deze boeking verwijderen?")) return;
+  await api("/api/admin/bookings/" + selected.id, { method: "DELETE" });
+  selected = null;
+  await load();
+}
+
+document.getElementById("search").addEventListener("input", render);
+load();
+</script>
+</body>
+</html>
